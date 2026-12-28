@@ -4,6 +4,9 @@
 // Chỉ 1 bản → mở thẳng bản đó; nhiều bản → menu. ?ban=<id> → tải .bin, giải mã (WebCrypto AES-GCM + gunzip), chạy trong iframe blob phủ kín màn.
 (()=>{const me=document.currentScript,KIEM=me.dataset.kiem,PASS=me.dataset.pass||"",BANS=JSON.parse(document.getElementById("fcbans").textContent);
 const LS="fcplay_key",LF="fcplay_fail";
+// MOBILE_2812: điện thoại / máy tính bảng lấy bản nhẹ (b.nhe = {bin, phu, mb}) nếu có; máy tính giữ bản HD. Ép tay: ?nhe=1 / ?nhe=0
+const QN=new URLSearchParams(location.search).get("nhe"),DT=QN?QN==="1":/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+if(DT)for(const b of BANS)if(b.nhe)Object.assign(b,b.nhe);
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
 if(/[?&]quenkhoa\b/.test(location.search)){lsSet(LS,null);history.replaceState(null,"",location.pathname)}
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),tob64=u=>btoa(String.fromCharCode(...u));
@@ -21,11 +24,12 @@ let KEY=null,frame=null,url=null;const $=s=>document.querySelector(s);
 #fcbox .hint{font-size:12px;color:#7d879b;margin:12px 0 0}#fcbox .hint a{color:#a7b0c2}`;document.head.appendChild(st)})();
 async function open(key,buf){const u=new Uint8Array(buf);if(String.fromCharCode(...u.subarray(0,4))!=="FCE1")throw new Error("file mã hoá sai định dạng");
   let z;try{z=await crypto.subtle.decrypt({name:"AES-GCM",iv:u.subarray(4,16)},key,u.subarray(16))}catch(e){throw new Error(e.name==="OperationError"?"sai khoá":e.message)}
-  return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).blob()}
+  const zb=new Blob([z]);z=null;return new Response(zb.stream().pipeThrough(new DecompressionStream("gzip"))).blob()}
 async function get(u,prog){const r=await fetch(u);if(!r.ok)throw new Error("không tải được "+u.split("?")[0]+" ("+r.status+")");
   const n=+r.headers.get("content-length")||0;if(!prog||!r.body||!n)return r.arrayBuffer();
-  const rd=r.body.getReader(),parts=[];let got=0;for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;prog(got/n)}
-  return new Blob(parts).arrayBuffer()}
+  const rd=r.body.getReader();let out=new Uint8Array(n),got=0;for(;;){const {done,value}=await rd.read();if(done)break;   // 1 vùng nhớ, không giữ mảnh + bản ghép
+    if(got+value.length>out.length){const o=new Uint8Array(Math.max(got+value.length,out.length*2));o.set(out.subarray(0,got));out=o}out.set(value,got);got+=value.length;prog(Math.min(1,got/n))}
+  return got===out.length?out.buffer:out.slice(0,got).buffer}
 async function tryKey(k){const raw=b64(k);if(raw.length!==32)throw new Error("khoá phải 32 byte");
   const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
   if(await (await open(key,await get(KIEM))).text()!=="FC-OK")throw new Error("sai khoá");KEY=key}
@@ -78,8 +82,8 @@ function menuUI(){$("#fcbox").innerHTML=`<h1>🐤 Flappy Clash</h1><p>Chọn b�
 let phuU=[];
 async function play(b){$("#fcbox").innerHTML=`<h1>🐤 ${b.ten}</h1><p>Đang tải bản chơi (${b.mb} MB)…</p><div class="bar"><div></div></div><div id="fcmsg"></div>`;
   const ph=b.phu||[],N=ph.length+1,bar=(j,p)=>{const e=$("#fcbox .bar div");if(e)e.style.width=((j+p)/N*100).toFixed(0)+"%"};
-  try{const buf=await get(b.bin,p=>bar(0,p));
-    msg("⏳ Đang giải mã…",1);let html=await open(KEY,buf);
+  try{let buf=await get(b.bin,p=>bar(0,p));
+    msg("⏳ Đang giải mã…",1);let html=await open(KEY,buf);buf=null;
     if(ph.length){let t=await html.text();
       for(let j=0;j<ph.length;j++){msg("⏳ Đang tải ảnh HD "+(j+1)+"/"+ph.length+"…",1);const js=await open(KEY,await get(ph[j].bin,p=>bar(j+1,p)));
         const u=URL.createObjectURL(new Blob([js],{type:"text/javascript"}));phuU.push(u);t=t.split(ph[j].p).join(u)}
